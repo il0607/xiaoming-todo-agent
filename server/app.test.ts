@@ -9,7 +9,7 @@ import type { ChatMessage } from "../shared/chat.ts";
 import { createApp } from "./app.ts";
 import { createJsonTaskStore } from "./task-store.ts";
 
-async function startTestApp(t: TestContext) {
+async function startTestApp(t: TestContext, handler?: () => Promise<string>) {
   const directory = await mkdtemp(join(tmpdir(), "todo-agent-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const filename = join(directory, "tasks.json");
@@ -18,6 +18,7 @@ async function startTestApp(t: TestContext) {
     tasks: createJsonTaskStore(filename),
     async reply(messages) {
       conversations.push(messages);
+      if (handler) return handler();
       return "收到";
     },
   });
@@ -62,6 +63,40 @@ test("任务 API 可以创建、列出、修改和删除任务", async (t) => {
 
   assert.deepEqual(await request("DELETE", item), { status: 204, body: null });
   assert.deepEqual((await request("GET", collection)).body, []);
+});
+
+test("同一请求并发及重试只执行一次，编号与不同内容冲突时拒绝", async (t) => {
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const { request, conversations } = await startTestApp(t, async () => {
+    started();
+    await gate;
+    return "完成";
+  });
+  const body = {
+    requestId: "2d0e5ac2-86f1-4bf0-a496-6d4e84be27bc",
+    messages: [{ role: "user", content: "买牛奶" }],
+  };
+  const first = request("POST", "/api/chat", body);
+  await entered;
+  const second = request("POST", "/api/chat", body);
+  release();
+  assert.deepEqual(await first, await second);
+  assert.equal((await request("POST", "/api/chat", body)).status, 200);
+  assert.equal(conversations.length, 1);
+  const conflict = await request("POST", "/api/chat", {
+    ...body,
+    messages: [{ role: "user", content: "取快递" }],
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal(conversations.length, 1);
+  assert.equal((await request("POST", "/api/chat", { ...body, requestId: "invalid" })).status, 400);
 });
 
 test("任务 API 拒绝无效输入并区分不存在的任务", async (t) => {

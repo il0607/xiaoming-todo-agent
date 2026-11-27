@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { randomBytes } from "node:crypto";
 import type { ChatMessage } from "../shared/chat.ts";
 import { getModelClient, model } from "./model.ts";
 import type { TaskStore } from "./task-store.ts";
@@ -72,7 +73,30 @@ const planWithModel: Planner = async (messages, tasks) => {
 };
 
 export function createAgent(tasks: TaskStore, planner: Planner = planWithModel) {
+  const pendingDeletes = new Map<
+    string,
+    { id: string; title: string; done: boolean; expires: number }
+  >();
   return async function reply(messages: ChatMessage[]): Promise<string> {
+    for (const [code, item] of pendingDeletes) {
+      if (item.expires <= Date.now()) pendingDeletes.delete(code);
+    }
+    const latest = messages.at(-1)?.content.trim() || "";
+    const confirmation = /^(确认删除|取消删除)\s+([a-f0-9]{16})$/i.exec(latest);
+    if (confirmation) {
+      const code = confirmation[2].toLowerCase();
+      const pending = pendingDeletes.get(code);
+      if (!pending) return "确认已过期、已使用或不存在。本轮未删除任务，请重新发起删除。";
+      pendingDeletes.delete(code);
+      if (confirmation[1] === "取消删除") return "已取消删除，任务保留。";
+      const current = tasks.list().find((task) => task.id === pending.id);
+      if (!current || current.title !== pending.title || current.done !== pending.done) {
+        return "任务已变化或不存在。本轮未删除，请重新查看清单。";
+      }
+      return tasks.remove(current.id)
+        ? `已删除「${singleLine(current.title)}」。`
+        : "任务已不存在，本轮未删除。";
+    }
     const snapshot = tasks.list();
     let intent: Intent;
     try {
@@ -130,9 +154,15 @@ export function createAgent(tasks: TaskStore, planner: Planner = planWithModel) 
       return "这条任务刚刚发生了变化，没有执行操作。请重新查看清单。";
     }
     if (intent.action === "delete") {
-      return tasks.remove(current.id)
-        ? `已删除「${singleLine(current.title)}」。`
-        : "任务已不存在，没有执行删除。";
+      if (pendingDeletes.size >= 500) return "待确认操作过多，本轮未删除任务。请稍后重试。";
+      const code = randomBytes(8).toString("hex");
+      pendingDeletes.set(code, {
+        id: current.id,
+        title: current.title,
+        done: current.done,
+        expires: Date.now() + 5 * 60_000,
+      });
+      return `尚未删除。请核对任务：${JSON.stringify(singleLine(current.title))} [${current.done ? "已完成" : "待办"}]\n确认请发送：确认删除 ${code}\n取消请发送：取消删除 ${code}\n确认有效期为 5 分钟，服务重启后失效。`;
     }
     const changes =
       intent.action === "rename" ? { title: intent.title } : { done: intent.action === "complete" };

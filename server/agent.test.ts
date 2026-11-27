@@ -27,7 +27,10 @@ test("意图执行覆盖验收流程，重建存储仍可查询", async (t) => {
   const [milk, parcel] = store.list();
   await send({ action: "complete", id: milk.id });
   assert.equal(store.list()[1].done, false);
-  await send({ action: "delete", id: parcel.id });
+  const deletePrompt = await send({ action: "delete", id: parcel.id });
+  const code = /确认删除 ([a-f0-9]{16})/.exec(deletePrompt)![1];
+  assert.equal(store.list().length, 2);
+  await reply([{ role: "user", content: `确认删除 ${code}` }]);
   assert.deepEqual(createJsonTaskStore(filename).list(), [{ ...milk, done: true }]);
   assert.match(await send({ action: "list", status: "all" }), /已完成.*买牛奶/);
   await send({ action: "reopen", id: milk.id });
@@ -135,10 +138,47 @@ test("真实 HTTP 聊天与任务 API 共用存储，重建后保留结果（模
   const [milk, parcel] = tasks.list();
   await chat("牛奶买好了", { action: "complete", id: milk.id });
   assert.equal(tasks.list()[1].done, false);
-  await chat("取快递这条删掉吧", { action: "delete", id: parcel.id });
+  const prompt = await chat("取快递这条删掉吧", { action: "delete", id: parcel.id });
+  const code = /确认删除 ([a-f0-9]{16})/.exec(prompt)![1];
+  await chat(`确认删除 ${code}`, null);
   assert.match(await chat("再给我看看清单", { action: "list", status: "all" }), /已完成.*买牛奶/);
   assert.deepEqual(await (await fetch(base + "/api/tasks")).json(), [{ ...milk, done: true }]);
   assert.deepEqual(createJsonTaskStore(filename).list(), [{ ...milk, done: true }]);
+});
+
+test("删除需确认，取消、过期、重复确认和任务变化均不误删", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "xiaoming-test-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createJsonTaskStore(join(directory, "tasks.json"));
+  const task = store.create("买牛奶");
+  let calls = 0;
+  const reply = createAgent(store, async () => {
+    calls++;
+    return { action: "delete", id: task.id };
+  });
+  const send = (content: string) => reply([{ role: "user", content }]);
+  const issue = async () => /确认删除 ([a-f0-9]{16})/.exec(await send("删掉牛奶"))![1];
+  const first = await issue();
+  assert.equal(store.list().length, 1);
+  await send(`取消删除 ${first}`);
+  await send(`确认删除 ${first}`);
+  assert.equal(store.list().length, 1);
+  const stale = await issue();
+  store.update(task.id, { title: "买面包" });
+  assert.match(await send(`确认删除 ${stale}`), /任务已变化/);
+  assert.equal(store.list().length, 1);
+  const expired = await issue();
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now + 6 * 60_000);
+  assert.match(await send(`确认删除 ${expired}`), /过期/);
+  clock.mock.restore();
+  assert.equal(store.list().length, 1);
+  const valid = await issue();
+  const count = calls;
+  assert.match(await send(`确认删除 ${valid}`), /已删除/);
+  assert.match(await send(`确认删除 ${valid}`), /已使用/);
+  assert.equal(calls, count);
+  assert.equal(store.list().length, 0);
 });
 
 test("模型思考期间任务变化时拒绝覆盖", async (t) => {

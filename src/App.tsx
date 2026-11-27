@@ -15,23 +15,31 @@ export default function App() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
+  const retry = useRef<{ fingerprint: string; id: string } | null>(null);
+  const sending = useRef(false);
 
   async function send(text: string) {
     const content = text.trim();
-    if (!content || pending) return;
+    if (!content || sending.current) return;
+    sending.current = true;
     const outgoing: ChatMessage[] = [...messages, { role: "user", content }];
+    const fingerprint = JSON.stringify(outgoing);
+    if (retry.current?.fingerprint !== fingerprint)
+      retry.current = { fingerprint, id: crypto.randomUUID() };
     setMessages(outgoing);
     setDraft("");
     setPending(true);
     setError("");
     try {
-      const answer = await requestReply(outgoing);
+      const answer = await requestReply(outgoing, retry.current.id);
+      retry.current = null;
       setMessages([...outgoing, { role: "assistant", content: answer }]);
     } catch (cause) {
       setMessages(messages);
       setDraft(text);
       setError(cause instanceof Error ? `发送失败：${cause.message}` : "发送失败，请重试。");
     } finally {
+      sending.current = false;
       setPending(false);
       requestAnimationFrame(() => input.current?.focus());
     }

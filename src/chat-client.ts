@@ -1,10 +1,10 @@
 import type { ChatMessage } from "../shared/chat.ts";
 
-export async function requestReply(messages: ChatMessage[]): Promise<string> {
+export async function requestReply(messages: ChatMessage[], requestId: string): Promise<string> {
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify({ messages, requestId }),
   });
   const body: unknown = await response.json();
   if (typeof body === "object" && body !== null) {
