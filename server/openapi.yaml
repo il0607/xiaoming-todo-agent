@@ -76,9 +76,9 @@ components:
   schemas:
     Title:
       type: string
-      description: 首尾空白会自动去除，去除后长度应为 1 至 200
+      description: 输入最多 2000 字符；空白与控制字符统一为单行空格并去除首尾空白，规范化后长度为 1 至 200
       minLength: 1
-      maxLength: 200
+      maxLength: 2000
     Task:
       type: object
       required: [id, title, done]

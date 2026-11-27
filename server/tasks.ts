@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { TaskStore } from "./task-store.ts";
+import { taskTitleSchema } from "../shared/task-title.ts";
 
-const createTaskSchema = z.strictObject({ title: z.string().trim().min(1).max(200) });
+const createTaskSchema = z.strictObject({ title: taskTitleSchema });
 const updateTaskSchema = createTaskSchema
   .partial()
   .extend({ done: z.boolean().optional() })

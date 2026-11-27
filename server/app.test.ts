@@ -72,6 +72,21 @@ test("任务 API 拒绝无效输入并区分不存在的任务", async (t) => {
   assert.equal((await request("DELETE", "/api/tasks/missing")).status, 404);
 });
 
+test("任务 API 对新增和改名统一规范化标题，拒绝空白和超限输入", async (t) => {
+  const { request } = await startTestApp(t);
+  const created = await request("POST", "/api/tasks", { title: "买\n牛奶" });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.title, "买 牛奶");
+  const renamed = await request("PATCH", "/api/tasks/" + created.body.id, {
+    title: "取\u2028快递\u202e",
+  });
+  assert.equal(renamed.body.title, "取 快递");
+  for (const title of ["\n\t\u202e", "a".repeat(201), "a".repeat(2001)]) {
+    assert.equal((await request("POST", "/api/tasks", { title })).status, 400);
+    assert.equal((await request("PATCH", "/api/tasks/" + created.body.id, { title })).status, 400);
+  }
+});
+
 test("更新已有 JSON 清单时保留其他任务和扩展字段", async (t) => {
   const { request, filename } = await startTestApp(t);
   const first = { id: "a", title: "买牛奶", done: false, priority: 1 };
