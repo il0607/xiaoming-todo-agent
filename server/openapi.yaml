@@ -30,6 +30,9 @@ paths:
               required: [title]
               properties:
                 title: { $ref: "#/components/schemas/Title" }
+                dueAt: { type: [string, "null"], format: date-time }
+                priority: { type: string, enum: [low, medium, high] }
+                parentId: { type: [string, "null"] }
       responses:
         "201":
           description: 新建的任务
@@ -37,6 +40,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { description: 父子关系约束或写入冲突 }
   /api/tasks/{id}:
     parameters:
       - name: id
@@ -56,6 +60,9 @@ paths:
               additionalProperties: false
               properties:
                 title: { $ref: "#/components/schemas/Title" }
+                dueAt: { type: [string, "null"], format: date-time }
+                priority: { type: string, enum: [low, medium, high] }
+                parentId: { type: [string, "null"] }
                 done: { type: boolean }
       responses:
         "200":
@@ -64,11 +71,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { description: 父子关系约束或写入冲突 }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       operationId: deleteTask
       summary: 删除一条任务
       responses:
+        "409": { description: 存在子任务或写入冲突 }
         "204":
           description: 删除成功，响应体为空
         "404": { $ref: "#/components/responses/NotFound" }
@@ -86,6 +95,10 @@ components:
         id: { type: string, format: uuid }
         title: { $ref: "#/components/schemas/Title" }
         done: { type: boolean }
+        dueAt: { type: [string, "null"], format: date-time }
+        priority:
+          { type: [string, number], description: 新 API 接受 low/medium/high，数值仅兼容旧数据 }
+        parentId: { type: [string, "null"] }
     Error:
       type: object
       required: [error]

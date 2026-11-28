@@ -1,9 +1,10 @@
 import type { ChatMessage } from "../shared/chat.ts";
+import { profileHeaders } from "./TaskOverview.tsx";
 
 export async function requestReply(messages: ChatMessage[], requestId: string): Promise<string> {
   const response = await fetch("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...profileHeaders() },
     body: JSON.stringify({ messages, requestId }),
   });
   const body: unknown = await response.json();

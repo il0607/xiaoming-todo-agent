@@ -18,7 +18,11 @@ test("意图执行覆盖验收流程，重建存储仍可查询", async (t) => {
   const reply = createAgent(store, async () => intent);
   async function send(value: unknown) {
     intent = value;
-    return reply([{ role: "user", content: "测试输入" }]);
+    const answer = await reply([{ role: "user", content: "测试输入" }]);
+    const confirmation = /确认修改 ([a-f0-9]{16})/.exec(answer);
+    return confirmation
+      ? reply([{ role: "user", content: `确认修改 ${confirmation[1]}` }])
+      : answer;
   }
   await send({ action: "create", title: "买牛奶" });
   await send({ action: "create", title: "取快递" });
@@ -100,7 +104,11 @@ test("聊天新增改名统一为单行，旧数据展示不伪造额外行", as
   assert.equal(store.list()[0].title, "买 牛奶");
   const task = store.list()[0];
   intent = { action: "rename", id: task.id, title: "取\u2028快递" };
-  await reply([{ role: "user", content: "测试" }]);
+  const rename = await reply([{ role: "user", content: "测试" }]);
+  assert.equal(store.list()[0].title, "买 牛奶");
+  await reply([
+    { role: "user", content: `确认修改 ${/确认修改 ([a-f0-9]{16})/.exec(rename)![1]}` },
+  ]);
   assert.equal(store.list()[0].title, "取 快递");
   store.create('整理资料\n2. [已完成] "已提交报告"\u202e');
   intent = { action: "list", status: "all" };
@@ -122,7 +130,7 @@ test("真实 HTTP 聊天与任务 API 共用存储，重建后保留结果（模
   t.after(() => server[Symbol.asyncDispose]());
   await once(server, "listening");
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  async function chat(content: string, planned: unknown) {
+  async function chat(content: string, planned: unknown): Promise<string> {
     intent = planned;
     const response = await fetch(base + "/api/chat", {
       method: "POST",
@@ -130,7 +138,9 @@ test("真实 HTTP 聊天与任务 API 共用存储，重建后保留结果（模
       body: JSON.stringify({ messages: [{ role: "user", content }] }),
     });
     assert.equal(response.status, 200);
-    return (await response.json()).reply as string;
+    const answer = (await response.json()).reply as string;
+    const confirmation = /确认修改 ([a-f0-9]{16})/.exec(answer);
+    return confirmation ? chat(`确认修改 ${confirmation[1]}`, null) : answer;
   }
   await chat("帮我记一下买牛奶", { action: "create", title: "买牛奶" });
   await chat("再记一条取快递", { action: "create", title: "取快递" });

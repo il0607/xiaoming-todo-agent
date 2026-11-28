@@ -4,13 +4,16 @@ import express, { type ErrorRequestHandler } from "express";
 import { chatRequestSchema, type ChatMessage } from "../shared/chat.ts";
 import type { TaskStore } from "./task-store.ts";
 import { taskRouter } from "./tasks.ts";
+import { createRequestLedger } from "./request-ledger.ts";
 
 interface AppDependencies {
   reply(messages: ChatMessage[]): Promise<string>;
   tasks: TaskStore;
+  ledgerPath?: string;
 }
 
-export function createApp({ reply, tasks }: AppDependencies) {
+export function createApp({ reply, tasks, ledgerPath }: AppDependencies) {
+  const durable = ledgerPath ? createRequestLedger(ledgerPath) : undefined;
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   // 有界、单进程去重。进行中的请求共享同一个 Promise；成功/失败均保留十分钟。
@@ -39,7 +42,9 @@ export function createApp({ reply, tasks }: AppDependencies) {
         return res.status(503).json({ error: "请求记录已满，请稍后重试。" });
       entry = {
         fingerprint,
-        result: Promise.resolve().then(() => reply(messages)),
+        result: Promise.resolve().then(() =>
+          durable ? durable(requestId, fingerprint, () => reply(messages)) : reply(messages),
+        ),
         expires: Infinity,
       };
       requests.set(requestId, entry);
@@ -67,6 +72,7 @@ export function createApp({ reply, tasks }: AppDependencies) {
 }
 
 const handleApiError: ErrorRequestHandler = (error, _req, res, _next) => {
+  if (error.status === 409) return res.status(409).json({ error: error.message });
   if (error.type === "entity.parse.failed") {
     return res.status(400).json({ error: "请求需要使用有效的 JSON。" });
   }

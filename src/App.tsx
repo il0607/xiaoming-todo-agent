@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import type { ChatMessage } from "../shared/chat.ts";
 import { requestReply } from "./chat-client.ts";
 import { ChatHistory } from "./ChatHistory.tsx";
+import { TaskOverview } from "./TaskOverview.tsx";
 
 function isSendShortcut(event: KeyboardEvent<HTMLTextAreaElement>) {
   // 中文输入法会用 Enter 确认选词，部分浏览器此时只报告键码 229。
@@ -51,8 +52,22 @@ export default function App() {
         <img src="/logo.png" alt="" />
         <strong>TokeNow</strong>
         <span>小明智能体</span>
+        <select
+          aria-label="本机资料空间（非登录认证）"
+          disabled={pending}
+          defaultValue={localStorage.getItem("xiaoming-profile") || "default"}
+          onChange={(event) => {
+            localStorage.setItem("xiaoming-profile", event.target.value);
+            location.reload();
+          }}
+        >
+          <option value="default">默认空间</option>
+          <option value="personal">个人空间</option>
+          <option value="work">工作空间</option>
+        </select>
       </header>
       <main>
+        <TaskOverview refresh={messages.length} />
         <ChatHistory messages={messages} pending={pending} onSelectPrompt={send} />
         <div className="compose">
           {error && (
